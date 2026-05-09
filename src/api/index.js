@@ -1,26 +1,36 @@
 import axios from 'axios';
 
-const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080';
+// In production (Vercel), VITE_API_URL MUST be set to the Render backend URL.
+// In local dev, falls back to empty string so Vite proxy (localhost:8080) handles /api calls.
+const BASE_URL = import.meta.env.VITE_API_URL || '';
 
 const api = axios.create({
   baseURL: BASE_URL,
   headers: { 'Content-Type': 'application/json' },
+  timeout: 30000, // 30s — handles Render cold-starts
 });
 
-api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('token');
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
-  }
-  return config;
-});
+api.interceptors.request.use(
+  (config) => {
+    const token = localStorage.getItem('token');
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`;
+    }
+    return config;
+  },
+  (error) => Promise.reject(error)
+);
 
 api.interceptors.response.use(
   (response) => response,
   (error) => {
+    // Only clear auth on explicit 401 from server — NOT on network errors
     if (error.response?.status === 401) {
-      localStorage.clear();
-      window.location.href = '/auth';
+      // Avoid redirect loop if already on auth page
+      if (!window.location.pathname.includes('/auth')) {
+        localStorage.clear();
+        window.location.href = '/auth';
+      }
     }
     return Promise.reject(error);
   }
